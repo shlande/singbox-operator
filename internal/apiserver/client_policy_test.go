@@ -121,3 +121,41 @@ func TestBuildClientConfigPolicyIsolationAndNativeMatch(t *testing.T) {
 		t.Fatal("missing AI selector")
 	}
 }
+
+func TestBuildClientConfigAIGroupPolicyTargetRemainsInRegionalSelector(t *testing.T) {
+	in := makeInboundNode("dc-jp", "jp-tokyo", "192.0.2.10", []proxyv1alpha1.ProtocolConfig{{Protocol: "vless", Port: 443}})
+	in.Status.EntryEndpoints = []string{"vless:192.0.2.10:443"}
+	out := makeOutboundNode("zouter-jp", "jp-tokyo")
+	out.Spec.ClientGroups = []string{"jp", "ai"}
+	policy := &proxyv1alpha1.EgressPolicy{
+		ObjectMeta: metav1.ObjectMeta{Name: "ai-egress", Namespace: "default"},
+		Spec: proxyv1alpha1.EgressPolicySpec{
+			IngressSelector: proxyv1alpha1.EgressPolicySelector{MatchNames: []string{"dc-jp"}},
+			EgressSelector:  proxyv1alpha1.EgressPolicySelector{MatchNames: []string{"zouter-jp"}},
+			Match:           proxyv1alpha1.EgressPolicyMatch{DomainSuffix: []string{"example.com"}},
+			Action:          proxyv1alpha1.EgressPolicyActionRoute,
+		},
+	}
+	result, err := BuildClientConfig(ClientConfigInput{
+		User:                  makeUser("u", "s"),
+		UserCred:              credmanager.UserCredential{UUID: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"},
+		InboundNodes:          []*proxyv1alpha1.SingBoxNode{in},
+		OutboundsByName:       map[string]*proxyv1alpha1.SingBoxNode{"zouter-jp": out},
+		EgressPolicies:        []*proxyv1alpha1.EgressPolicy{policy},
+		PolicyOnlyEgressNames: map[string]bool{"zouter-jp": true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(group string) {
+		t.Helper()
+		for _, tag := range selectorGroupOutbounds(result, group) {
+			if tag == "zouter-jp#dc-jp" {
+				return
+			}
+		}
+		t.Fatalf("%s selector missing zouter-jp#dc-jp: %v", group, selectorGroupOutbounds(result, group))
+	}
+	check("jp")
+	check("ai")
+}

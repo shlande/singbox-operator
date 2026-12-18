@@ -51,16 +51,19 @@ func BuildClientConfig(input ClientConfigInput) ([]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Never advertise a policy target in the ordinary regional pool.
+	// Policy targets are hidden from ordinary regional pools unless they also
+	// belong to the ai group, in which case they remain normally selectable.
 	if len(targets) > 0 {
 		input.PolicyOnlyEgressNames = maps.Clone(input.PolicyOnlyEgressNames)
 		if input.PolicyOnlyEgressNames == nil {
 			input.PolicyOnlyEgressNames = make(map[string]bool)
 		}
 		for name := range targets {
-			if !targetHasClientGroup(input, name, "ai") {
-				input.PolicyOnlyEgressNames[name] = true
+			if targetHasClientGroup(input, name, "ai") {
+				delete(input.PolicyOnlyEgressNames, name)
+				continue
 			}
+			input.PolicyOnlyEgressNames[name] = true
 		}
 	}
 	var proxyOutbounds []any
